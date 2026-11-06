@@ -142,19 +142,27 @@ def _validate_report_paths(
 
 
 def _select_top_papers(
-    scored_papers_by_source: Dict[str, List[Dict[str, Any]]], limit: int
+    scored_papers_by_source: Dict[str, List[Dict[str, Any]]], threshold: float
 ) -> List[Dict[str, Any]]:
-    """Select notification recommendations exclusively from qualified papers."""
-    qualified = []
+    """Select papers above the score threshold for email notification display.
+
+    Unlike the legacy Top-N selection, this returns every paper whose
+    ranking_score exceeds ``threshold`` so the email can list them all
+    without truncation.  The ``is_qualified`` flag is preserved so the
+    notifier can render qualified papers with a distinct background.
+    """
+    selected = []
     for source, scored_papers in scored_papers_by_source.items():
         for paper in scored_papers:
             score_response = paper["score_response"]
-            if not score_response.is_qualified:
+            score = ranking_score_for(score_response)
+            if score <= threshold:
                 continue
-            qualified.append(
+            selected.append(
                 {
                     "title": paper["title"],
-                    "score": ranking_score_for(score_response),
+                    "score": score,
+                    "is_qualified": score_response.is_qualified,
                     # Keep notification payloads display-only, but make V2's
                     # distinction explicit and safe for older hydrated rows.
                     "relevance_score": qualification_score_for(score_response),
@@ -168,8 +176,8 @@ def _select_top_papers(
                     "url": paper["url"],
                 }
             )
-    qualified.sort(key=lambda item: item["score"], reverse=True)
-    return qualified[: max(0, limit)]
+    selected.sort(key=lambda item: item["score"], reverse=True)
+    return selected
 
 
 def _exclude_sqlite_delivered_papers(
@@ -1057,7 +1065,7 @@ def _build_daily_run_result(
         run_timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         total_papers_fetched=total_papers_count,
         deferred_paper_count=max(0, int(deferred_paper_count or 0)),
-        top_papers=_select_top_papers(scored_papers_by_source, settings.NOTIFICATION_TOP_N),
+        top_papers=_select_top_papers(scored_papers_by_source, settings.SCORE_SUMMARY_THRESHOLD),
     )
     for source, scored_papers in scored_papers_by_source.items():
         source_qualified = sum(1 for p in scored_papers if p["score_response"].is_qualified)

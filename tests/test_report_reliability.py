@@ -282,7 +282,7 @@ class ReportReliabilityTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "无有效输出格式"):
                 _validate_report_paths({}, {"arxiv": [paper]})
 
-    def test_notification_top_papers_only_contains_qualified_results(self):
+    def test_notification_top_papers_returns_all_above_threshold(self):
         selected = _select_top_papers(
             {
                 "arxiv": [
@@ -291,9 +291,14 @@ class ReportReliabilityTests(unittest.TestCase):
                     _scored_paper("qualified-high", 10, True),
                 ]
             },
-            5,
+            5.0,
         )
-        self.assertEqual([item["title"] for item in selected], ["Title qualified-high", "Title qualified-low"])
+        self.assertEqual(
+            [item["title"] for item in selected],
+            ["Title high-but-fail", "Title qualified-high", "Title qualified-low"],
+        )
+        self.assertEqual(selected[0]["score"], 99)
+        self.assertFalse(selected[0]["is_qualified"])
 
     def test_v2_reports_and_notifications_sort_by_ranking_not_qualification_score(self):
         high_relevance = _scored_paper("core-high", 8, True)
@@ -311,7 +316,7 @@ class ReportReliabilityTests(unittest.TestCase):
             score.author_preference_bonus = ranking - relevance
 
         selected = _select_top_papers(
-            {"arxiv": [high_relevance, author_preferred]}, limit=2
+            {"arxiv": [high_relevance, author_preferred]}, threshold=5.0
         )
         self.assertEqual(
             [item["title"] for item in selected],

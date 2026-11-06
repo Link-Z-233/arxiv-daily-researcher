@@ -414,6 +414,10 @@ class Settings(BaseSettings):
 
     # ==================== 通知扩展 ====================
     NOTIFICATION_TOP_N: int = 5  # 通知中包含的Top-N高分论文数量
+    # 邮件通知中高分论文汇总的分数阈值；所有 ranking_score 超过该值的论文
+    # 都会在邮件正文中完整列出（不受 TOP_N 截断）。默认 0.0 即展示所有
+    # 至少命中一个关键词的论文。
+    SCORE_SUMMARY_THRESHOLD: float = 0.0
 
     # ==================== 搜索扩展 ====================
     MAX_RESULTS_PER_SOURCE: Dict[str, int] = {}  # 旧配置兼容字段；日报不使用
@@ -904,6 +908,7 @@ class Settings(BaseSettings):
                 self.NOTIFY_ON_FAILURE = notif.get("on_failure", True)
                 self.NOTIFY_ATTACH_REPORTS = notif.get("attach_reports", False)
                 self.NOTIFICATION_TOP_N = notif.get("top_n", 5)
+                self.SCORE_SUMMARY_THRESHOLD = notif.get("score_summary_threshold", 0.0)
 
                 # 各渠道独立开关
                 channels = notif.get("channels", {})

@@ -1627,9 +1627,20 @@ class NotifierAgent:
         )
 
     def _build_top_papers_html(self, result: RunResult) -> str:
-        """构建 Top-N 论文卡片 HTML（作为完整的 <tr> 块返回）"""
+        """构建高分论文汇总 HTML（作为完整的 <tr> 块返回）
+
+        展示所有 ranking_score 超过 SCORE_SUMMARY_THRESHOLD 的论文，
+        及格论文用绿色背景，未及格但超过阈值的用黄色背景。
+        """
         if not result.top_papers:
             return ""
+
+        # 从第一篇论文获取及格分数（同一批次所有论文阈值相同）
+        passing_score = None
+        first_paper = result.top_papers[0]
+        pt = first_paper.get("qualification_threshold")
+        if isinstance(pt, (int, float)):
+            passing_score = pt
 
         cards = []
         for i, p in enumerate(result.top_papers, 1):
@@ -1641,6 +1652,8 @@ class NotifierAgent:
             src = self._html_escape(p.get("source", "").upper())
             tldr = self._html_escape(p.get("tldr", "")[:200])
             url = safe_http_url(p.get("url", ""))
+            is_qualified = bool(p.get("is_qualified", False))
+
             link_html = (
                 (
                     f'<p style="margin:8px 0 0;">'
@@ -1651,23 +1664,48 @@ class NotifierAgent:
                 else ""
             )
 
-            score_label = f'Score: <strong style="color:#1a7a4a;">{score:.1f}</strong>'
+            # 分数显示：及格论文带 ✓
+            if is_qualified:
+                score_display = f'Score: <strong style="color:#1a7a4a;">{score:.1f} ✓</strong>'
+            else:
+                score_display = f'Score: <strong style="color:#d97706;">{score:.1f}</strong>'
+
             if has_separate_relevance and isinstance(relevance_score, (int, float)) and isinstance(
                 qualification_threshold, (int, float)
             ):
-                score_label = (
-                    f'Core relevance: <strong style="color:#1a7a4a;">{relevance_score:.1f}</strong>'
-                    f' / {qualification_threshold:.1f} | Ranking: <strong style="color:#1a7a4a;">{score:.1f}</strong>'
-                )
+                if is_qualified:
+                    score_display = (
+                        f'Core relevance: <strong style="color:#1a7a4a;">{relevance_score:.1f}</strong>'
+                        f' / {qualification_threshold:.1f} | Ranking: <strong style="color:#1a7a4a;">{score:.1f} ✓</strong>'
+                    )
+                else:
+                    score_display = (
+                        f'Core relevance: <strong style="color:#d97706;">{relevance_score:.1f}</strong>'
+                        f' / {qualification_threshold:.1f} | Ranking: <strong style="color:#d97706;">{score:.1f}</strong>'
+                    )
+
+            # 背景色区分：及格绿色，未及格黄色
+            if is_qualified:
+                header_bg = "#eaf6f0"
+                header_border = "#d4eedd"
+                badge_bg = "#d4eedd"
+                badge_color = "#1a7a4a"
+            else:
+                header_bg = "#fffbeb"
+                header_border = "#fde68a"
+                badge_bg = "#fef3c7"
+                badge_color = "#92400e"
+
             cards.append(
                 f'<table width="100%" cellpadding="0" cellspacing="0" border="0" '
                 f'style="margin-bottom:10px;border:1px solid #e8ebf0;border-radius:8px;'
                 f'overflow:hidden;border-collapse:separate;">'
-                f'<tr><td style="padding:14px 16px;background-color:#fafafa;border-bottom:1px solid #e8ebf0;">'
-                f'<p style="margin:0;font-size:12px;color:#6b7280;">'
-                f'<span style="background-color:#e0e7ff;color:#3730a3;font-size:11px;'
-                f'font-weight:600;padding:1px 6px;border-radius:3px;margin-right:6px;">{src}</span>'
-                f'{score_label}</p></td></tr>'
+                f'<tr><td style="padding:12px 16px;background-color:{header_bg};border-bottom:1px solid {header_border};">'
+                f'<table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+                f'<td><span style="background-color:{badge_bg};color:{badge_color};font-size:11px;'
+                f'font-weight:600;padding:2px 7px;border-radius:3px;">{src}</span></td>'
+                f'<td align="right"><p style="margin:0;font-size:13px;">{score_display}</p></td>'
+                f'</tr></table></td></tr>'
                 f'<tr><td style="padding:14px 16px;">'
                 f'<p style="margin:0 0 6px;font-size:14px;font-weight:600;color:#1a1f36;'
                 f'line-height:1.4;">{i}. {title}</p>'
@@ -1677,11 +1715,32 @@ class NotifierAgent:
             )
 
         cards_html = "\n".join(cards)
+
+        # 筛选标准行
+        # getattr 兜底：测试等场景注入的简化 settings 可能没有该字段，
+        # 缺省时按 0.0（展示所有至少命中一个关键词的论文）处理。
+        threshold = getattr(self.settings, "SCORE_SUMMARY_THRESHOLD", 0.0)
+        filter_line = (
+            f'<p style="margin:0 0 4px;font-size:12px;color:#6b7280;">'
+            f'筛选标准：<strong style="color:#d97706;">total_score &gt; {threshold:g}</strong> · '
+            f'共 <strong style="color:#d97706;">{len(result.top_papers)}</strong> 篇</p>'
+        )
+
+        # 及格分数标注行
+        passing_line = ""
+        if passing_score is not None:
+            passing_line = (
+                f'<p style="margin:0 0 14px;font-size:12px;color:#6b7280;">'
+                f'本次及格分数：<strong style="color:#1a7a4a;">{passing_score:.1f}</strong></p>'
+            )
+
         return (
             f'<tr><td style="padding:28px 32px 0;">'
             f'<h2 style="margin:0 0 14px;font-size:14px;font-weight:700;color:#1a1f36;'
-            f"text-transform:uppercase;letter-spacing:1px;border-left:3px solid #5b6af0;"
-            f'padding-left:10px;">Top {len(result.top_papers)} 论文</h2>'
+            f"text-transform:uppercase;letter-spacing:1px;border-left:3px solid #d97706;"
+            f'padding-left:10px;">高分论文汇总</h2>'
+            f"{filter_line}"
+            f"{passing_line}"
             f"{cards_html}"
             f"</td></tr>"
         )
