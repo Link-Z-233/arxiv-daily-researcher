@@ -196,6 +196,22 @@ class OpenAlexFetchTests(unittest.TestCase):
         # The exception is the important contract: no partial list escapes
         # for a caller to mistake as a complete source scan.
 
+    def test_null_title_entry_is_skipped_without_aborting_the_journal_scan(self):
+        # OpenAlex 偶发返回 title=null 的 early view 条目（如 Advanced
+        # Materials，2026-10-03 与 2026-12-03 两次实证）。无标题论文无法
+        # 参与评分，跳过单条而不是中止整刊。
+        valid = _work(1)
+        untitled = _work(2)
+        untitled["title"] = None
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = OpenAlexSource(Path(temp_dir), journals=["prl"])
+            source._api_request = lambda _url, _params: {"results": [valid, untitled]}
+            papers = source.fetch_papers(days=1)
+
+        self.assertEqual(len(papers), 1)
+        self.assertEqual(papers[0].paper_id, valid["doi"])
+
     def test_arxiv_enriched_journal_paper_keeps_doi_as_its_history_identity(self):
         work = _work(1)
         work["locations"] = [

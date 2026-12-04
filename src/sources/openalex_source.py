@@ -693,7 +693,23 @@ class OpenAlexSource(BasePaperSource):
                         raise OpenAlexFetchError("条目不是 JSON 对象")
 
                     doi = self._work_identity(item)
-                    title = self._clean_title(item.get("title"))
+                    # OpenAlex 偶尔会返回 title=null 的 early view 条目（如
+                    # Advanced Materials）。无标题论文无法参与关键词评分，
+                    # 对日报没有价值；跳过单条并记录标识，而不是中止整刊
+                    # 抓取让当天全部期刊停摆（本地修复，2026-10-03 首次启用，
+                    # 2026-12-04 重建并补测试）。
+                    raw_title = item.get("title")
+                    if not isinstance(raw_title, str):
+                        logger.warning(
+                            "    ⚠️  [%s] 第 %d 页条目 %d 标题缺失"
+                            "（OpenAlex 元数据不完整），跳过该论文: %s",
+                            journal_code,
+                            page,
+                            item_index,
+                            doi,
+                        )
+                        continue
+                    title = self._clean_title(raw_title)
                     published_date = self._parse_date(item.get("publication_date"))
                     authors = self._authors_from_authorships(item.get("authorships"))
 
